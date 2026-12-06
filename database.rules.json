@@ -1,0 +1,89 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+      }
+    },
+    "products": {
+      ".read": true,
+      ".indexOn": ["categoryId", "productType", "featured", "status"],
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      "$productId": {
+        ".validate": "newData.hasChildren(['id', 'name', 'price', 'categoryId', 'productType', 'stock', 'status']) && newData.child('price').isNumber() && newData.child('price').val() >= 0 && newData.child('stock').isNumber() && newData.child('stock').val() >= 0"
+      }
+    },
+    "categories": {
+      ".read": true,
+      ".indexOn": ["order"],
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      "$categoryId": {
+        ".validate": "newData.hasChildren(['id', 'name', 'slug', 'order']) && newData.child('name').isString() && newData.child('order').isNumber()"
+      }
+    },
+    "subscriptions": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "courses": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "digitalProducts": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      "$digitalId": {
+        "protectedStoragePath": {
+          ".read": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+        }
+      }
+    },
+    "banners": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "settings": {
+      "public": {
+        ".read": true,
+        ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+      },
+      "private": {
+        ".read": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+        ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+      }
+    },
+    "paymentMethods": {
+      ".read": true,
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "orders": {
+      ".read": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      ".indexOn": ["orderId", "phone", "status", "createdAt"],
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "customers": {
+      ".read": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "transactions": {
+      ".read": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      ".indexOn": ["orderId", "status", "createdAt"],
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "coupons": {
+      ".read": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "inventory": {
+      ".read": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    },
+    "activityLogs": {
+      ".read": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'",
+      ".write": "auth != null && auth.uid === 'oDePkDBIg5SpVeR4NeHixjEQkLP2'"
+    }
+  }
+}

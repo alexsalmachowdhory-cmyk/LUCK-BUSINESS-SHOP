@@ -1,0 +1,36 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      return request.auth != null && request.auth.uid == 'oDePkDBIg5SpVeR4NeHixjEQkLP2';
+    }
+
+    function isValidImage() {
+      return request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|avif)');
+    }
+
+    // Public catalog assets (products, banners, course thumbnails)
+    match /public/{folder}/{allPaths=**} {
+      allow read: if folder in ['products', 'banners', 'courses'];
+      allow write: if isAdmin() && isValidImage();
+    }
+
+    // Protected digital product downloads — never directly readable by public
+    match /protected/digital/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if isAdmin() && request.resource.size <= 100 * 1024 * 1024;
+    }
+
+    // Customer manual payment screenshots — write-only via signed backend or size-limited upload, admin read only
+    match /payment-proofs/{orderId}/{fileName} {
+      allow read: if isAdmin();
+      allow write: if request.resource.size <= 4 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

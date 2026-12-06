@@ -1,0 +1,6 @@
+{
+  "name": "LUCK BUSINESS SHOP",
+  "description": "Shop Smart, Live Better — Full-stack e-commerce marketplace by Akash Mahmud Shuvo featuring electronics, fashion, home essentials, AI subscriptions, online courses, and digital products.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
