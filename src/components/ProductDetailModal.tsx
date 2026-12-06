@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { Category, Product, PublicSettings } from '../types/marketplace';
 import { formatBDT, getDiscountPercent, getEffectivePrice } from '../lib/formatters';
-import { ProductVisual } from './ProductVisual';
+import { normalizeProductImages, ProductVisual } from './ProductVisual';
 
 interface ProductDetailModalProps {
   product: Product;
@@ -39,7 +39,7 @@ export function ProductDetailModal({
   const discountPercent = getDiscountPercent(product.price, product.discountPrice);
   const isSoldOut = product.status === 'sold_out' || product.stock <= 0;
   const maxQty = Math.max(1, product.stock);
-  const images = product.images?.length ? product.images : [];
+  const images = normalizeProductImages(product.images);
   const advanceTotal =
     settings.deliveryPolicy.outsideDhakaFee + settings.deliveryPolicy.codFee;
 

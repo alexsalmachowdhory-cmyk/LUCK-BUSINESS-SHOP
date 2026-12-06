@@ -104,34 +104,53 @@ export default function App() {
 
   const fetchStorefront = useCallback(async () => {
     try {
-      const res = await fetch('/api/storefront');
-      const parsed = await safeReadJson<{
-        categories?: Category[];
-        products?: Product[];
-        paymentMethods?: PaymentMethodConfig[];
-        settings?: PublicSettings;
-      }>(res);
-      if (parsed.ok && parsed.data) {
-        if (Array.isArray(parsed.data.categories)) setCategories(parsed.data.categories);
-        if (Array.isArray(parsed.data.products)) setProducts(parsed.data.products);
-        if (Array.isArray(parsed.data.paymentMethods)) setPaymentMethods(parsed.data.paymentMethods);
-        if (parsed.data.settings) setSettings(parsed.data.settings);
-        return;
-      }
-      const rtdbData = await fetchStorefrontFromRtdb();
-      if (rtdbData) {
-        setCategories(rtdbData.categories);
-        setProducts(rtdbData.products);
-        setPaymentMethods(rtdbData.paymentMethods);
-        setSettings(rtdbData.settings);
-      }
-    } catch {
-      const rtdbData = await fetchStorefrontFromRtdb();
-      if (rtdbData) {
-        setCategories(rtdbData.categories);
-        setProducts(rtdbData.products);
-        setPaymentMethods(rtdbData.paymentMethods);
-        setSettings(rtdbData.settings);
+      const [apiRes, rtdbData] = await Promise.all([
+        fetch('/api/storefront')
+          .then((r) =>
+            safeReadJson<{
+              categories?: Category[];
+              products?: Product[];
+              paymentMethods?: PaymentMethodConfig[];
+              settings?: PublicSettings;
+            }>(r)
+          )
+          .catch(() => null),
+        fetchStorefrontFromRtdb().catch(() => null),
+      ]);
+
+      const apiData = apiRes && apiRes.ok && apiRes.data ? apiRes.data : null;
+
+      if (apiData || rtdbData) {
+        const mergedCats = new Map<string, Category>();
+        for (const c of apiData?.categories || []) mergedCats.set(c.id, c);
+        for (const c of rtdbData?.categories || []) mergedCats.set(c.id, c);
+        if (mergedCats.size > 0) {
+          setCategories(
+            Array.from(mergedCats.values()).sort((a, b) => a.order - b.order)
+          );
+        }
+
+        const mergedProds = new Map<string, Product>();
+        for (const p of apiData?.products || []) mergedProds.set(p.id, p);
+        for (const p of rtdbData?.products || []) mergedProds.set(p.id, p);
+        setProducts(
+          Array.from(mergedProds.values()).sort(
+            (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+          )
+        );
+
+        const mergedPms = new Map<string, PaymentMethodConfig>();
+        for (const m of apiData?.paymentMethods || []) mergedPms.set(m.id, m);
+        for (const m of rtdbData?.paymentMethods || []) mergedPms.set(m.id, m);
+        if (mergedPms.size > 0) {
+          setPaymentMethods(Array.from(mergedPms.values()));
+        }
+
+        if (rtdbData?.settings) {
+          setSettings(rtdbData.settings);
+        } else if (apiData?.settings) {
+          setSettings(apiData.settings);
+        }
       }
     } finally {
       setLoadingStore(false);

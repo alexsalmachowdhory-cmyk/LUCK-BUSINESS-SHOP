@@ -10,6 +10,13 @@ import {
 } from 'lucide-react';
 import type { Category, Coupon, Product, ProductStatus, ProductType } from '../types/marketplace';
 import { formatBDT, safeReadJson } from '../lib/formatters';
+import { prepareProductImageUrl } from '../lib/imageUploadHelper';
+import {
+  AI_DEFAULT_IMAGE,
+  COURSE_DEFAULT_IMAGE,
+  DIGITAL_DEFAULT_IMAGE,
+  normalizeProductImages,
+} from './ProductVisual';
 
 interface ProductManagerProps {
   products: Product[];
@@ -33,6 +40,7 @@ export function AdminProductManager({
   );
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
   const [error, setError] = useState('');
 
   const filtered = filterType
@@ -70,25 +78,13 @@ export function AdminProductManager({
     setUploading(true);
     setError('');
     try {
-      const nextImages = [...(editing.images || [])];
+      const nextImages = [...normalizeProductImages(editing.images)];
+      const folder =
+        editing.productType === 'online_course' ? 'public/courses' : 'public/products';
       for (const file of Array.from(files)) {
         if (nextImages.length >= 6) break;
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result));
-          reader.onerror = () => reject(new Error('Failed to read image'));
-          reader.readAsDataURL(file);
-        });
-        const res = await adminFetch('/api/admin/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl, fileName: file.name }),
-        });
-        const parsed = await safeReadJson<{ url?: string; error?: string }>(res);
-        if (!res.ok || !parsed.data?.url) {
-          throw new Error(parsed.data?.error || 'Upload failed.');
-        }
-        nextImages.push(parsed.data.url);
+        const imageUrl = await prepareProductImageUrl(file, folder);
+        nextImages.push(imageUrl);
       }
       setEditing({ ...editing, images: nextImages });
     } catch (err) {
@@ -96,6 +92,20 @@ export function AdminProductManager({
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleAddImageUrl = () => {
+    if (!editing) return;
+    const trimmed = imageUrlInput.trim();
+    if (!trimmed) return;
+    if (!trimmed.startsWith('https://') && !trimmed.startsWith('http://') && !trimmed.startsWith('/')) {
+      setError('Please enter a valid image URL starting with https:// or http://');
+      return;
+    }
+    const nextImages = [...normalizeProductImages(editing.images), trimmed].slice(0, 6);
+    setEditing({ ...editing, images: nextImages });
+    setImageUrlInput('');
+    setError('');
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -376,14 +386,14 @@ export function AdminProductManager({
           )}
 
           {/* Multiple Images / Course Thumbnail Upload */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             <label className="block text-xs font-semibold text-slate-700">
               {editing.productType === 'online_course'
                 ? 'Course Thumbnail & Gallery Photos'
                 : 'Product Images (Multiple Supported)'}
             </label>
             <div className="flex flex-wrap items-center gap-3">
-              {(editing.images || []).map((url, idx) => (
+              {normalizeProductImages(editing.images).map((url, idx) => (
                 <div key={idx} className="relative w-20 h-16 rounded-lg border border-slate-200 overflow-hidden bg-slate-100">
                   <img src={url} alt="" className="w-full h-full object-cover" />
                   <button
@@ -391,7 +401,7 @@ export function AdminProductManager({
                     onClick={() =>
                       setEditing({
                         ...editing,
-                        images: (editing.images || []).filter((_, i) => i !== idx),
+                        images: normalizeProductImages(editing.images).filter((_, i) => i !== idx),
                       })
                     }
                     className="absolute top-0.5 right-0.5 bg-slate-900/80 text-white rounded p-0.5 cursor-pointer"
@@ -403,13 +413,16 @@ export function AdminProductManager({
 
               <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-dashed border-slate-300 hover:border-blue-600 text-xs font-medium text-slate-700 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
-                <span>{uploading ? 'Uploading...' : 'Upload Photo(s)'}</span>
+                <span>{uploading ? 'Processing...' : 'Upload Photo(s)'}</span>
                 <input
                   type="file"
                   multiple
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   className="hidden"
-                  onChange={(e) => void handleImageUpload(e.target.files)}
+                  onChange={(e) => {
+                    void handleImageUpload(e.target.files);
+                    e.target.value = '';
+                  }}
                 />
               </label>
 
@@ -418,18 +431,41 @@ export function AdminProductManager({
                 onClick={() => {
                   const preset =
                     editing.productType === 'online_course'
-                      ? '/src/assets/images/course_studio_cover_1796536180555.jpg'
+                      ? COURSE_DEFAULT_IMAGE
                       : editing.productType === 'ai_subscription'
-                      ? '/src/assets/images/ai_workspace_banner_1796536181088.jpg'
-                      : '/src/assets/images/digital_bundle_preview_1796536180926.jpg';
+                      ? AI_DEFAULT_IMAGE
+                      : DIGITAL_DEFAULT_IMAGE;
                   setEditing({
                     ...editing,
-                    images: [...(editing.images || []), preset],
+                    images: [...normalizeProductImages(editing.images), preset],
                   });
                 }}
                 className="px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
               >
                 Use Studio Cover Photo
+              </button>
+            </div>
+
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 max-w-xl pt-1">
+              <input
+                type="url"
+                value={imageUrlInput}
+                onChange={(e) => setImageUrlInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddImageUrl();
+                  }
+                }}
+                placeholder="Or paste direct image URL (https://...)"
+                className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              />
+              <button
+                type="button"
+                onClick={handleAddImageUrl}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              >
+                Add Image URL
               </button>
             </div>
           </div>
@@ -464,10 +500,10 @@ export function AdminProductManager({
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || uploading}
               className="px-5 py-2 rounded-lg bg-[#0B1E3D] hover:bg-[#1D4ED8] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
-              {saving ? 'Saving...' : 'Save Product'}
+              {uploading ? 'Processing Image...' : saving ? 'Saving...' : 'Save Product'}
             </button>
           </div>
         </form>
@@ -487,11 +523,28 @@ export function AdminProductManager({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtered.map((p) => (
+            {filtered.map((p) => {
+              const thumb = normalizeProductImages(p.images)[0];
+              return (
               <tr key={p.id} className="hover:bg-slate-50/70">
                 <td className="px-4 py-3 font-medium text-[#0B1E3D]">
-                  <p>{p.name}</p>
-                  <p className="text-slate-400 font-mono text-[11px]">{p.sku || p.id}</p>
+                  <div className="flex items-center gap-3">
+                    {thumb ? (
+                      <img
+                        src={thumb}
+                        alt={p.name}
+                        className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] text-slate-400 shrink-0">
+                        No Pic
+                      </div>
+                    )}
+                    <div>
+                      <p className="line-clamp-1">{p.name}</p>
+                      <p className="text-slate-400 font-mono text-[11px]">{p.sku || p.id}</p>
+                    </div>
+                  </div>
                 </td>
                 <td className="px-4 py-3 text-slate-600">{p.productType}</td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums">
@@ -536,7 +589,8 @@ export function AdminProductManager({
                   </button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

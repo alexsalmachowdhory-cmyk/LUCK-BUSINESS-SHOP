@@ -41,6 +41,8 @@ if (isFirebaseClientConfigured) {
   auth = getAuth(app);
   rtdb = getDatabase(app);
   storage = getStorage(app);
+  storage.maxUploadRetryTime = 3000;
+  storage.maxOperationRetryTime = 3000;
 }
 
 export async function signInAdminWithFirebase(email: string, password: string) {
@@ -84,10 +86,15 @@ export async function uploadProductImageToFirebaseStorage(file: File, folder = '
   if (!storage) {
     return null;
   }
-  const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '')}`;
-  const targetRef = storageRef(storage, `${folder}/${safeName}`);
-  await uploadBytes(targetRef, file, { contentType: file.type });
-  return getDownloadURL(targetRef);
+  const activeStorage = storage;
+  const safeName = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '') || 'image.jpg'}`;
+  const targetRef = storageRef(activeStorage, `${folder}/${safeName}`);
+  const uploadTask = (async () => {
+    await uploadBytes(targetRef, file, { contentType: file.type || 'image/jpeg' });
+    return getDownloadURL(targetRef);
+  })();
+  const timeoutTask = new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000));
+  return Promise.race([uploadTask, timeoutTask]);
 }
 
 export { app, auth, rtdb, storage, firebaseConfig };

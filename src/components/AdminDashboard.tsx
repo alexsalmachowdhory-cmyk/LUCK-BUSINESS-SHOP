@@ -45,7 +45,8 @@ import type {
 } from '../types/marketplace';
 import { formatBDT, formatDateTime, safeReadJson } from '../lib/formatters';
 import { getFreshAdminFirebaseToken, signOutAdminFirebase } from '../lib/firebase';
-import { executeAdminRtdbFallback } from '../lib/rtdbBridge';
+import { prepareProductImageUrl } from '../lib/imageUploadHelper';
+import { executeAdminRtdbFallback, fetchStorefrontFromRtdb } from '../lib/rtdbBridge';
 import { AdminLogin, type AdminSession } from './AdminLogin';
 import {
   AdminCategoryManager,
@@ -187,6 +188,27 @@ export function AdminDashboard({ onExit, onStorefrontDataChanged }: AdminDashboa
           return rtdbRes;
         }
 
+        // Keep Firebase RTDB mirrored when signed in with Firebase Auth on full-stack server
+        const method = (init?.method || 'GET').toUpperCase();
+        if (
+          response.ok &&
+          session?.mode === 'firebase' &&
+          method !== 'GET' &&
+          !url.includes('/security/2fa') &&
+          !url.includes('/upload')
+        ) {
+          let mirrorInit = init;
+          try {
+            const cloned = await response.clone().json();
+            if (cloned && cloned.id && (url === '/api/admin/products' || url === '/api/admin/categories' || url === '/api/admin/coupons' || url === '/api/admin/payment-methods')) {
+              mirrorInit = { ...init, body: JSON.stringify(cloned) };
+            }
+          } catch {
+            // Keep original body if clone isn't JSON
+          }
+          await executeAdminRtdbFallback(url, mirrorInit, session.email).catch(() => undefined);
+        }
+
         if (response.status === 401) {
           setSession(null);
         }
@@ -212,6 +234,19 @@ export function AdminDashboard({ onExit, onStorefrontDataChanged }: AdminDashboa
       const parsed = await safeReadJson<AdminOverviewData>(res);
       if (!parsed.data) return;
       const payload = parsed.data;
+
+      // Merge any products/settings stored in Firebase RTDB so Dev & Deployed stay unified
+      const rtdbStorefront = await fetchStorefrontFromRtdb();
+      if (rtdbStorefront) {
+        const mergedMap = new Map<string, Product>();
+        for (const p of payload.products) mergedMap.set(p.id, p);
+        for (const p of rtdbStorefront.products) mergedMap.set(p.id, p);
+        payload.products = Array.from(mergedMap.values()).sort(
+          (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
+        );
+        payload.stats.totalProducts = payload.products.length;
+      }
+
       setData(payload);
       setSettingsDraft(payload.settings);
       setPmDrafts(payload.paymentMethods);
@@ -312,23 +347,16 @@ export function AdminDashboard({ onExit, onStorefrontDataChanged }: AdminDashboa
   };
 
   const handleBannerUpload = async (file: File) => {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error('Read error'));
-      reader.readAsDataURL(file);
-    });
-    const res = await adminFetch('/api/admin/upload', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dataUrl, fileName: file.name }),
-    });
-    const parsed = await safeReadJson<{ url?: string }>(res);
-    if (res.ok && parsed.data?.url && settingsDraft) {
-      setSettingsDraft({
-        ...settingsDraft,
-        heroBanner: { ...settingsDraft.heroBanner, imageUrl: parsed.data.url },
-      });
+    try {
+      const url = await prepareProductImageUrl(file, 'public/banners');
+      if (url && settingsDraft) {
+        setSettingsDraft({
+          ...settingsDraft,
+          heroBanner: { ...settingsDraft.heroBanner, imageUrl: url },
+        });
+      }
+    } catch {
+      showToast('Failed to process banner image.');
     }
   };
 

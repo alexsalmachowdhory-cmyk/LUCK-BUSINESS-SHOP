@@ -19,6 +19,7 @@ import type {
   PublicSettings,
 } from '../types/marketplace';
 import { ADMIN_UID, auth, rtdb, uploadProductImageToFirebaseStorage } from './firebase';
+import { normalizeProductImages } from '../components/ProductVisual';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -167,6 +168,7 @@ export async function fetchStorefrontFromRtdb(): Promise<{
       .sort((a, b) => a.order - b.order);
 
     const products = toSortedList<Product>(prodsSnap.val())
+      .map((p) => ({ ...p, images: normalizeProductImages(p.images) }))
       .filter((p) => p.status !== 'draft')
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
@@ -230,9 +232,9 @@ export async function executeAdminRtdbFallback(
         ]);
 
       const categories = toSortedList<Category>(catsSnap.val()).sort((a, b) => a.order - b.order);
-      const products = toSortedList<Product>(prodsSnap.val()).sort(
-        (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
-      );
+      const products = toSortedList<Product>(prodsSnap.val())
+        .map((p) => ({ ...p, images: normalizeProductImages(p.images) }))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       const orders = toSortedList<Order>(ordersSnap.val()).sort(
         (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
       );
@@ -270,12 +272,16 @@ export async function executeAdminRtdbFallback(
 
     if (url === '/api/admin/upload' && method === 'POST') {
       const dataUrl = String(body.dataUrl || '');
-      const fileName = String(body.fileName || 'image.png');
-      const resFetch = await fetch(dataUrl);
-      const blob = await resFetch.blob();
-      const file = new File([blob], fileName, { type: blob.type || 'image/png' });
-      const uploadedUrl = await uploadProductImageToFirebaseStorage(file, 'public/uploads');
-      return jsonResponse({ url: uploadedUrl || dataUrl });
+      const fileName = String(body.fileName || 'image.jpg');
+      try {
+        const resFetch = await fetch(dataUrl);
+        const blob = await resFetch.blob();
+        const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+        const uploadedUrl = await uploadProductImageToFirebaseStorage(file, 'public/products');
+        return jsonResponse({ url: uploadedUrl || dataUrl });
+      } catch {
+        return jsonResponse({ url: dataUrl });
+      }
     }
 
     if (url === '/api/admin/products' && method === 'POST') {
@@ -284,17 +290,19 @@ export async function executeAdminRtdbFallback(
         typeof body.id === 'string' && body.id
           ? body.id
           : `prod-${now}-${Math.random().toString(16).slice(2, 6)}`;
-      const existingSnap = await get(ref(rtdb, `products/${id}`));
+      const existingSnap = await get(ref(db, `products/${id}`));
       const existing = existingSnap.exists() ? (existingSnap.val() as Product) : null;
-      const saved: Product = {
+      const rawSaved: Product = {
         ...(existing || {}),
         ...(body as unknown as Product),
         id,
+        images: normalizeProductImages(body.images ?? existing?.images),
         slug: existing?.slug || slugify(String(body.name || id)),
         createdAt: existing?.createdAt || now,
         updatedAt: now,
       };
-      await set(ref(rtdb, `products/${id}`), saved);
+      const saved = JSON.parse(JSON.stringify(rawSaved)) as Product;
+      await set(ref(db, `products/${id}`), saved);
       await appendRtdbLog(actorEmail, existing ? 'Updated Product' : 'Added Product', id, saved.name);
       return jsonResponse(saved);
     }

@@ -204,6 +204,9 @@ function isValidSafeImageUrl(url: string): boolean {
   if (url.startsWith('/src/assets/') || url.startsWith('/assets/') || url.startsWith('/uploads/')) {
     return true;
   }
+  if (/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url) && url.length <= 800_000) {
+    return true;
+  }
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
@@ -605,15 +608,15 @@ const PaymentSubmitSchema = z.object({
 
 const ProductUpsertSchema = z.object({
   id: z.string().max(80).optional(),
-  name: z.string().min(2).max(140),
-  description: z.string().min(5).max(2000),
+  name: z.string().min(2).max(220),
+  description: z.string().min(5).max(5000),
   categoryId: z.string().min(1).max(80),
   productType: z.enum(['physical', 'digital', 'ai_subscription', 'online_course']),
   price: z.number().min(0).max(10000000),
   discountPrice: z.number().min(0).max(10000000).optional(),
   costPrice: z.number().min(0).max(10000000).optional(),
   stock: z.number().int().min(0).max(100000),
-  images: z.array(z.string().max(500)).max(8).default([]),
+  images: z.array(z.string().max(800_000)).max(8).default([]),
   featured: z.boolean().default(false),
   isNewArrival: z.boolean().optional().default(false),
   isSpecialOffer: z.boolean().optional().default(false),
@@ -778,8 +781,37 @@ async function startServer() {
       return;
     }
 
+    // Hydrate any products created directly in Firebase RTDB if not yet cached in local store
+    const rtdbBase =
+      process.env.VITE_FIREBASE_DATABASE_URL || 'https://luck-business-shop-default-rtdb.firebaseio.com';
+    const currentStoreSnapshot = loadStore();
+    const missingIds = input.items
+      .map((i) => i.productId)
+      .filter((id) => !currentStoreSnapshot.products[id]);
+    const hydratedRtdbProducts: Record<string, Product> = {};
+    if (missingIds.length > 0) {
+      await Promise.all(
+        missingIds.map(async (pid) => {
+          try {
+            const resp = await fetch(`${rtdbBase.replace(/\/$/, '')}/products/${encodeURIComponent(pid)}.json`);
+            if (resp.ok) {
+              const p = (await resp.json()) as Product | null;
+              if (p && p.id) hydratedRtdbProducts[p.id] = p;
+            }
+          } catch {
+            // Non-blocking fallback
+          }
+        })
+      );
+    }
+
     try {
       const createdOrder = await withStoreLock((store) => {
+        for (const [pid, prod] of Object.entries(hydratedRtdbProducts)) {
+          if (!store.products[pid]) {
+            store.products[pid] = prod;
+          }
+        }
         const paymentMethod = store.paymentMethods[input.paymentMethodId];
         if (!paymentMethod || !paymentMethod.active) {
           throw new Error('Selected payment method is currently unavailable.');

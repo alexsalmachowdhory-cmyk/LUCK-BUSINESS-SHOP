@@ -12,7 +12,7 @@ service firebase.storage {
 
     // Public catalog assets (products, banners, course thumbnails)
     match /public/{folder}/{allPaths=**} {
-      allow read: if folder in ['products', 'banners', 'courses'];
+      allow read: if folder in ['products', 'banners', 'courses', 'uploads'];
       allow write: if isAdmin() && isValidImage();
     }
 

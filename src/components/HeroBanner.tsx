@@ -170,8 +170,8 @@ export function HeroBanner({
 
         {/* Right Column: 4 Stacked Policy & Support Feature Cards */}
         <div className="lg:col-span-3 flex flex-col justify-between gap-3">
-          <div className="flex-1 bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+          <div className="flex-1 bg-gradient-to-br from-[#EAF2FF] to-[#F8FAFF] border border-[#CFE0FF] rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#1D4ED8] to-[#2563EB] text-white flex items-center justify-center shrink-0 shadow-xs">
               <Truck className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
@@ -179,12 +179,12 @@ export function HeroBanner({
               <p className="text-lg font-mono font-extrabold text-[#1D4ED8] tabular-nums leading-tight">
                 ৳{deliveryPolicy.outsideDhakaFee}
               </p>
-              <p className="text-[11px] text-slate-500">(ঢাকার বাইরে)</p>
+              <p className="text-[11px] text-slate-600">(ঢাকার বাইরে)</p>
             </div>
           </div>
 
-          <div className="flex-1 bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+          <div className="flex-1 bg-gradient-to-br from-[#EAF2FF] to-[#F8FAFF] border border-[#CFE0FF] rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#08245B] to-[#1D4ED8] text-[#FACC15] flex items-center justify-center shrink-0 shadow-xs">
               <Wallet className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
@@ -195,8 +195,8 @@ export function HeroBanner({
             </div>
           </div>
 
-          <div className="flex-1 bg-white border border-slate-200/90 rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-blue-50 text-[#1D4ED8] flex items-center justify-center shrink-0">
+          <div className="flex-1 bg-gradient-to-br from-[#EAF2FF] to-[#F8FAFF] border border-[#CFE0FF] rounded-2xl p-4 shadow-xs flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#0EA5E9] to-[#2563EB] text-white flex items-center justify-center shrink-0 shadow-xs">
               <ShieldCheck className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
@@ -209,14 +209,14 @@ export function HeroBanner({
             href={whatsappHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex-1 bg-white hover:bg-blue-50/70 border border-slate-200/90 rounded-2xl p-4 shadow-xs flex items-center gap-3.5 transition-colors"
+            className="flex-1 bg-gradient-to-br from-[#ECFDF5] to-[#F0FDF4] hover:from-[#D1FAE5] hover:to-[#ECFDF5] border border-emerald-200 rounded-2xl p-4 shadow-xs flex items-center gap-3.5 transition-all hover:-translate-y-0.5"
           >
-            <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#10B981] to-[#059669] text-white flex items-center justify-center shrink-0 shadow-xs">
               <Headphones className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
               <p className="text-xs font-bold text-[#061A3E]">২৪/৭ সাপোর্ট</p>
-              <p className="text-xs text-slate-600 mt-0.5">সবসময় আপনার পাশে (WhatsApp)</p>
+              <p className="text-xs text-emerald-700 font-semibold mt-0.5">সবসময় আপনার পাশে (WhatsApp)</p>
             </div>
           </a>
         </div>
