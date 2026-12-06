@@ -6,7 +6,8 @@ import {
   DEFAULT_PRODUCTS,
   DEFAULT_PUBLIC_SETTINGS,
 } from './data/seedData';
-import { getEffectivePrice, sanitizeExternalUrl } from './lib/formatters';
+import { getEffectivePrice, safeReadJson, sanitizeExternalUrl } from './lib/formatters';
+import { fetchStorefrontFromRtdb } from './lib/rtdbBridge';
 import type {
   CartItem,
   Category,
@@ -104,14 +105,34 @@ export default function App() {
   const fetchStorefront = useCallback(async () => {
     try {
       const res = await fetch('/api/storefront');
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.categories)) setCategories(data.categories);
-      if (Array.isArray(data.products)) setProducts(data.products);
-      if (Array.isArray(data.paymentMethods)) setPaymentMethods(data.paymentMethods);
-      if (data.settings) setSettings(data.settings);
+      const parsed = await safeReadJson<{
+        categories?: Category[];
+        products?: Product[];
+        paymentMethods?: PaymentMethodConfig[];
+        settings?: PublicSettings;
+      }>(res);
+      if (parsed.ok && parsed.data) {
+        if (Array.isArray(parsed.data.categories)) setCategories(parsed.data.categories);
+        if (Array.isArray(parsed.data.products)) setProducts(parsed.data.products);
+        if (Array.isArray(parsed.data.paymentMethods)) setPaymentMethods(parsed.data.paymentMethods);
+        if (parsed.data.settings) setSettings(parsed.data.settings);
+        return;
+      }
+      const rtdbData = await fetchStorefrontFromRtdb();
+      if (rtdbData) {
+        setCategories(rtdbData.categories);
+        setProducts(rtdbData.products);
+        setPaymentMethods(rtdbData.paymentMethods);
+        setSettings(rtdbData.settings);
+      }
     } catch {
-      // Keep current state if server restarts momentarily
+      const rtdbData = await fetchStorefrontFromRtdb();
+      if (rtdbData) {
+        setCategories(rtdbData.categories);
+        setProducts(rtdbData.products);
+        setPaymentMethods(rtdbData.paymentMethods);
+        setSettings(rtdbData.settings);
+      }
     } finally {
       setLoadingStore(false);
     }

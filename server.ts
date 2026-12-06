@@ -40,8 +40,11 @@ const PUBLIC_UPLOAD_DIR = path.resolve(UPLOAD_DIR, 'public');
 const PROOF_UPLOAD_DIR = path.resolve(UPLOAD_DIR, 'proofs');
 
 const ADMIN_UID = process.env.VITE_ADMIN_UID || 'oDePkDBIg5SpVeR4NeHixjEQkLP2';
+const FIREBASE_PROJECT_ID = process.env.VITE_FIREBASE_PROJECT_ID || 'luck-business-shop';
 const FIREBASE_WEB_API_KEY =
-  process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || '';
+  process.env.FIREBASE_WEB_API_KEY ||
+  process.env.VITE_FIREBASE_API_KEY ||
+  'AIzaSyA21n95HUv--WDQb6uNH5biuV_iobFj17o';
 for (const dir of [DATA_DIR, UPLOAD_DIR, PUBLIC_UPLOAD_DIR, PROOF_UPLOAD_DIR]) {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
@@ -326,29 +329,92 @@ function rateLimit(maxRequests: number, windowMs: number) {
   };
 }
 
-async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; email: string } | null> {
-  if (!FIREBASE_WEB_API_KEY) return null;
+let cachedGoogleCerts: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+async function fetchGoogleFirebaseCerts(): Promise<Record<string, string>> {
+  if (cachedGoogleCerts && Date.now() < cachedGoogleCerts.expiresAt) {
+    return cachedGoogleCerts.certs;
+  }
+  const resp = await fetch(
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com'
+  );
+  if (!resp.ok) return {};
+  const certs = (await resp.json()) as Record<string, string>;
+  const cacheControl = resp.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const ttlMs = maxAgeMatch ? Number(maxAgeMatch[1]) * 1000 : 3600 * 1000;
+  cachedGoogleCerts = { certs, expiresAt: Date.now() + ttlMs };
+  return certs;
+}
+
+async function verifyFirebaseJwtWithGoogleCerts(
+  idToken: string
+): Promise<{ uid: string; email: string } | null> {
+  const parts = idToken.split('.');
+  if (parts.length !== 3) return null;
   try {
-    const response = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
-        FIREBASE_WEB_API_KEY
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      }
-    );
-    if (!response.ok) return null;
-    const data = (await response.json()) as {
-      users?: Array<{ localId: string; email?: string }>;
+    const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf-8')) as {
+      alg?: string;
+      kid?: string;
     };
-    const user = data.users?.[0];
-    if (!user || user.localId !== ADMIN_UID) return null;
-    return { uid: user.localId, email: user.email || 'admin@luckbusinessshop' };
+    const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf-8')) as {
+      aud?: string;
+      iss?: string;
+      sub?: string;
+      email?: string;
+      exp?: number;
+      iat?: number;
+    };
+    if (header.alg !== 'RS256' || !header.kid) return null;
+    if (payload.aud !== FIREBASE_PROJECT_ID) return null;
+    if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) return null;
+    if (!payload.sub || payload.sub !== ADMIN_UID) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!payload.exp || payload.exp <= nowSec) return null;
+
+    const certs = await fetchGoogleFirebaseCerts();
+    const pem = certs[header.kid];
+    if (!pem) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${parts[0]}.${parts[1]}`);
+    const valid = verifier.verify(pem, parts[2], 'base64url');
+    if (!valid) return null;
+
+    return { uid: payload.sub, email: payload.email || 'admin@luckbusinessshop' };
   } catch {
     return null;
   }
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<{ uid: string; email: string } | null> {
+  if (FIREBASE_WEB_API_KEY) {
+    try {
+      const response = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
+          FIREBASE_WEB_API_KEY
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        }
+      );
+      if (response.ok) {
+        const data = (await response.json()) as {
+          users?: Array<{ localId: string; email?: string }>;
+        };
+        const user = data.users?.[0];
+        if (user && user.localId === ADMIN_UID) {
+          return { uid: user.localId, email: user.email || 'admin@luckbusinessshop' };
+        }
+        return null;
+      }
+    } catch {
+      // Fall through to Google X.509 certificate verification
+    }
+  }
+  return verifyFirebaseJwtWithGoogleCerts(idToken);
 }
 
 interface AdminRequest extends Request {

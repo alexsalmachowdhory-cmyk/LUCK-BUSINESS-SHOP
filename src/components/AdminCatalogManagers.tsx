@@ -9,7 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Category, Coupon, Product, ProductStatus, ProductType } from '../types/marketplace';
-import { formatBDT } from '../lib/formatters';
+import { formatBDT, safeReadJson } from '../lib/formatters';
 
 interface ProductManagerProps {
   products: Product[];
@@ -84,9 +84,11 @@ export function AdminProductManager({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ dataUrl, fileName: file.name }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Upload failed.');
-        nextImages.push(data.url);
+        const parsed = await safeReadJson<{ url?: string; error?: string }>(res);
+        if (!res.ok || !parsed.data?.url) {
+          throw new Error(parsed.data?.error || 'Upload failed.');
+        }
+        nextImages.push(parsed.data.url);
       }
       setEditing({ ...editing, images: nextImages });
     } catch (err) {
@@ -114,8 +116,8 @@ export function AdminProductManager({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Could not save product.');
+      const parsed = await safeReadJson<{ error?: string }>(res);
+      if (!res.ok) throw new Error(parsed.data?.error || 'Could not save product.');
       setEditing(null);
       await onRefresh();
     } catch (err) {

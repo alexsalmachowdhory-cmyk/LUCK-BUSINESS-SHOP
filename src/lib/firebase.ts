@@ -10,7 +10,9 @@ import { getDatabase, type Database } from 'firebase/database';
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, type FirebaseStorage } from 'firebase/storage';
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || '',
+  apiKey:
+    import.meta.env.VITE_FIREBASE_API_KEY ||
+    'AIzaSyA21n95HUv--WDQb6uNH5biuV_iobFj17o',
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'luck-business-shop.firebaseapp.com',
   databaseURL:
     import.meta.env.VITE_FIREBASE_DATABASE_URL ||
@@ -64,6 +66,17 @@ export async function resetAdminPassword(email: string) {
 export async function signOutAdminFirebase() {
   if (auth) {
     await signOut(auth);
+  }
+}
+
+export async function getFreshAdminFirebaseToken(): Promise<string | null> {
+  if (!auth) return null;
+  try {
+    await auth.authStateReady();
+    if (!auth.currentUser || auth.currentUser.uid !== ADMIN_UID) return null;
+    return await auth.currentUser.getIdToken();
+  } catch {
+    return null;
   }
 }
 

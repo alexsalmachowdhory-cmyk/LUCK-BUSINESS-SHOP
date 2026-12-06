@@ -44,7 +44,8 @@ import type {
   PublicSettings,
 } from '../types/marketplace';
 import { formatBDT, formatDateTime, safeReadJson } from '../lib/formatters';
-import { signOutAdminFirebase } from '../lib/firebase';
+import { getFreshAdminFirebaseToken, signOutAdminFirebase } from '../lib/firebase';
+import { executeAdminRtdbFallback } from '../lib/rtdbBridge';
 import { AdminLogin, type AdminSession } from './AdminLogin';
 import {
   AdminCategoryManager,
@@ -160,19 +161,46 @@ export function AdminDashboard({ onExit, onStorefrontDataChanged }: AdminDashboa
   const adminFetch = useCallback(
     async (url: string, init?: RequestInit) => {
       const headers = new Headers(init?.headers || {});
-      if (session?.token) {
-        headers.set('Authorization', `Bearer ${session.token}`);
+      let authToken = session?.token || '';
+      if (session?.mode === 'firebase') {
+        const freshToken = await getFreshAdminFirebaseToken();
+        if (freshToken) authToken = freshToken;
+      }
+      if (authToken) {
+        headers.set('Authorization', `Bearer ${authToken}`);
       }
       if (session?.twoFaToken) {
         headers.set('x-admin-2fa-token', session.twoFaToken);
       }
-      const response = await fetch(url, { ...init, headers });
-      if (response.status === 401) {
-        setSession(null);
+
+      try {
+        const response = await fetch(url, { ...init, headers });
+        const contentType = response.headers.get('content-type') || '';
+        const isBackendApiMissing =
+          response.status === 404 ||
+          response.status === 405 ||
+          !contentType.includes('application/json');
+
+        if (isBackendApiMissing && session?.mode === 'firebase') {
+          const rtdbRes = await executeAdminRtdbFallback(url, init, session.email);
+          if (rtdbRes.status === 401) setSession(null);
+          return rtdbRes;
+        }
+
+        if (response.status === 401) {
+          setSession(null);
+        }
+        return response;
+      } catch {
+        if (session?.mode === 'firebase') {
+          const rtdbRes = await executeAdminRtdbFallback(url, init, session.email);
+          if (rtdbRes.status === 401) setSession(null);
+          return rtdbRes;
+        }
+        throw new Error('Network error reaching admin backend.');
       }
-      return response;
     },
-    [session]
+    [session, setSession]
   );
 
   const loadOverview = useCallback(async () => {
@@ -295,11 +323,11 @@ export function AdminDashboard({ onExit, onStorefrontDataChanged }: AdminDashboa
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ dataUrl, fileName: file.name }),
     });
-    const payload = await res.json();
-    if (res.ok && payload.url && settingsDraft) {
+    const parsed = await safeReadJson<{ url?: string }>(res);
+    if (res.ok && parsed.data?.url && settingsDraft) {
       setSettingsDraft({
         ...settingsDraft,
-        heroBanner: { ...settingsDraft.heroBanner, imageUrl: payload.url },
+        heroBanner: { ...settingsDraft.heroBanner, imageUrl: parsed.data.url },
       });
     }
   };
@@ -1437,8 +1465,8 @@ export function AdminDashboard({ onExit, onStorefrontDataChanged }: AdminDashboa
                                   showToast('2FA enabled successfully.');
                                   await loadOverview();
                                 } else {
-                                  const d = await res.json();
-                                  showToast(d.error || 'Invalid code');
+                                  const parsed = await safeReadJson<{ error?: string }>(res);
+                                  showToast(parsed.data?.error || 'Invalid code');
                                 }
                               }}
                               className="px-3.5 py-1.5 rounded bg-emerald-600 text-white font-semibold cursor-pointer"
