@@ -58,3 +58,23 @@ export function getDiscountPercent(price: number, discountPrice?: number): numbe
   }
   return 0;
 }
+
+export async function safeReadJson<T = Record<string, unknown>>(
+  res: Response
+): Promise<{ ok: boolean; status: number; data: T | null; rawText: string }> {
+  let rawText = '';
+  try {
+    rawText = await res.text();
+  } catch {
+    return { ok: false, status: res.status, data: null, rawText: '' };
+  }
+  if (!rawText || !rawText.trim()) {
+    return { ok: res.ok, status: res.status, data: null, rawText: '' };
+  }
+  try {
+    const parsed = JSON.parse(rawText) as T;
+    return { ok: res.ok, status: res.status, data: parsed, rawText };
+  } catch {
+    return { ok: false, status: res.status, data: null, rawText };
+  }
+}

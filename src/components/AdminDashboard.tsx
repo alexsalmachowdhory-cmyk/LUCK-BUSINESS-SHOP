@@ -43,7 +43,7 @@ import type {
   Product,
   PublicSettings,
 } from '../types/marketplace';
-import { formatBDT, formatDateTime } from '../lib/formatters';
+import { formatBDT, formatDateTime, safeReadJson } from '../lib/formatters';
 import { signOutAdminFirebase } from '../lib/firebase';
 import { AdminLogin, type AdminSession } from './AdminLogin';
 import {
@@ -114,8 +114,26 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: React.ComponentType<
   { id: 'backup', label: 'Database Backup', icon: Database },
 ];
 
+const ADMIN_SESSION_STORAGE_KEY = 'lbs_admin_session_v1';
+
 export function AdminDashboard({ onExit, onStorefrontDataChanged }: AdminDashboardProps) {
-  const [session, setSession] = useState<AdminSession | null>(null);
+  const [session, setSessionState] = useState<AdminSession | null>(() => {
+    try {
+      const saved = sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as AdminSession) : null;
+    } catch {
+      return null;
+    }
+  });
+  const setSession = useCallback((next: AdminSession | null) => {
+    setSessionState(next);
+    try {
+      if (next) sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify(next));
+      else sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage restrictions
+    }
+  }, []);
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [data, setData] = useState<AdminOverviewData | null>(null);
@@ -163,7 +181,9 @@ export function AdminDashboard({ onExit, onStorefrontDataChanged }: AdminDashboa
     try {
       const res = await adminFetch('/api/admin/overview');
       if (!res.ok) return;
-      const payload = (await res.json()) as AdminOverviewData;
+      const parsed = await safeReadJson<AdminOverviewData>(res);
+      if (!parsed.data) return;
+      const payload = parsed.data;
       setData(payload);
       setSettingsDraft(payload.settings);
       setPmDrafts(payload.paymentMethods);

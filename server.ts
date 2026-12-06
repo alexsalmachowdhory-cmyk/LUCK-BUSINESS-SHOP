@@ -42,14 +42,31 @@ const PROOF_UPLOAD_DIR = path.resolve(UPLOAD_DIR, 'proofs');
 const ADMIN_UID = process.env.VITE_ADMIN_UID || 'oDePkDBIg5SpVeR4NeHixjEQkLP2';
 const FIREBASE_WEB_API_KEY =
   process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || '';
-const SESSION_SECRET =
-  process.env.ADMIN_SESSION_SECRET || crypto.randomBytes(32).toString('hex');
-
 for (const dir of [DATA_DIR, UPLOAD_DIR, PUBLIC_UPLOAD_DIR, PROOF_UPLOAD_DIR]) {
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
 }
+
+function resolveSessionSecret(): string {
+  if (process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.trim()) {
+    return process.env.ADMIN_SESSION_SECRET.trim();
+  }
+  const secretFile = path.resolve(DATA_DIR, 'session-secret.key');
+  try {
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf-8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, generated, 'utf-8');
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const SESSION_SECRET = resolveSessionSecret();
 
 interface StoreDatabase {
   categories: Record<string, Category>;
@@ -1932,6 +1949,24 @@ async function startServer() {
   <url><loc>${baseUrl}/?view=track</loc><changefreq>monthly</changefreq><priority>0.7</priority></url>
   ${productUrls}
 </urlset>`);
+  });
+
+  // Ensure unknown /api/* routes and API errors always return JSON (never empty body or HTML)
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    const message = err instanceof Error ? err.message : 'Internal server error.';
+    if (req.path.startsWith('/api/')) {
+      res.status(500).json({ error: message });
+      return;
+    }
+    next(err);
   });
 
   // Vite middleware in development, static dist in production

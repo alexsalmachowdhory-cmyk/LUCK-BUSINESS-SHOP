@@ -6,6 +6,7 @@ import {
   resetAdminPassword,
   signInAdminWithFirebase,
 } from '../lib/firebase';
+import { safeReadJson } from '../lib/formatters';
 
 export interface AdminSession {
   token: string;
@@ -29,6 +30,7 @@ interface AdminLoginProps {
 
 export function AdminLogin({ onAuthenticated, onExit }: AdminLoginProps) {
   const [status, setStatus] = useState<AuthStatusResponse | null>(null);
+  const [apiReachable, setApiReachable] = useState<'checking' | 'reachable' | 'unreachable'>('checking');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -39,10 +41,24 @@ export function AdminLogin({ onAuthenticated, onExit }: AdminLoginProps) {
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
+    let cancelled = false;
     fetch('/api/auth/admin/status')
-      .then((r) => r.json())
-      .then((data) => setStatus(data))
-      .catch(() => undefined);
+      .then((r) => safeReadJson<AuthStatusResponse>(r))
+      .then((parsed) => {
+        if (cancelled) return;
+        if (parsed.ok && parsed.data && typeof parsed.data.adminUid === 'string') {
+          setStatus(parsed.data);
+          setApiReachable('reachable');
+        } else {
+          setApiReachable('unreachable');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setApiReachable('unreachable');
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const isFirstRunClaim =
@@ -73,21 +89,40 @@ export function AdminLogin({ onAuthenticated, onExit }: AdminLoginProps) {
         return;
       }
 
+      if (apiReachable === 'unreachable') {
+        throw new Error(
+          'Deployed static host detected (/api/auth/admin/login returned no JSON backend). Deploy with the Node server (npm start) or configure VITE_FIREBASE_API_KEY in environment secrets before building so Firebase Auth works directly.'
+        );
+      }
+
       const endpoint = isFirstRunClaim ? '/api/auth/admin/claim' : '/api/auth/admin/login';
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Authentication failed.');
+      const parsed = await safeReadJson<{
+        token?: string;
+        email?: string;
+        requiresTwoFactor?: boolean;
+        error?: string;
+      }>(res);
+
+      if (!parsed.data) {
+        throw new Error(
+          `Server returned an empty or non-JSON response (HTTP ${res.status}). Make sure the backend server (npm start) or Firebase Auth (VITE_FIREBASE_API_KEY) is enabled on your deployed site.`
+        );
+      }
+      if (!res.ok || !parsed.data.token) {
+        throw new Error(parsed.data.error || 'Authentication failed.');
+      }
 
       const sess: AdminSession = {
-        token: data.token,
-        email: data.email,
+        token: parsed.data.token,
+        email: parsed.data.email || email.trim(),
         mode: 'server',
       };
-      if (data.requiresTwoFactor) {
+      if (parsed.data.requiresTwoFactor) {
         setPendingSession(sess);
       } else {
         onAuthenticated(sess);
@@ -113,13 +148,19 @@ export function AdminLogin({ onAuthenticated, onExit }: AdminLoginProps) {
         },
         body: JSON.stringify({ code: totpCode }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '2FA verification failed.');
+      const parsed = await safeReadJson<{
+        token?: string;
+        twoFaToken?: string;
+        error?: string;
+      }>(res);
+      if (!res.ok || !parsed.data) {
+        throw new Error(parsed.data?.error || '2FA verification failed.');
+      }
 
       onAuthenticated({
         ...pendingSession,
-        token: data.token || pendingSession.token,
-        twoFaToken: data.twoFaToken,
+        token: parsed.data.token || pendingSession.token,
+        twoFaToken: parsed.data.twoFaToken,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid 2FA code.');
@@ -178,10 +219,19 @@ export function AdminLogin({ onAuthenticated, onExit }: AdminLoginProps) {
             {pendingSession
               ? 'Enter the 6-digit code from your authenticator app.'
               : isFirstRunClaim
-              ? 'First-run setup: set your administrator email and password to claim access for this preview instance.'
+              ? 'First-run setup: set your administrator email and password to claim access for this deployment instance.'
               : `Restricted to authorized administrator UID (${ADMIN_UID.slice(0, 8)}...).`}
           </p>
         </div>
+
+        {apiReachable === 'unreachable' && !isFirebaseClientConfigured && (
+          <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs space-y-1">
+            <p className="font-bold">Backend API / Firebase Key Required on Deployed Site</p>
+            <p>
+              এই ডিপ্লয়েড সাইটে সার্ভার API (<code>/api/auth/admin/login</code>) বা <code>VITE_FIREBASE_API_KEY</code> পাওয়া যায়নি। ডিপ্লয় করার সময় ফুল-স্ট্যাক সার্ভার (<code>npm start</code>) চালু রাখুন অথবা <code>VITE_FIREBASE_API_KEY</code> এনভায়রনমেন্ট সিক্রেটে সেট করে পুনরায় বিল্ড/ডিপ্লয় করুন।
+            </p>
+          </div>
+        )}
 
         {error && (
           <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
